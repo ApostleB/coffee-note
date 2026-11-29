@@ -6,18 +6,21 @@ import type { Pool } from 'pg'
 import { isAdmin } from './auth.js'
 import type { Config } from './config.js'
 import { errorHandler, notFound } from './errors.js'
+import { createGuestbookRepo } from './guestbook.js'
+import { createPinGuard, type PinGuard } from './guestbook-guard.js'
 import { createLoginGuard, type LoginGuard } from './login-guard.js'
 import { PUBLIC_DIR, VIEWS_DIR, vendorDir } from './paths.js'
 import { createPhotoService } from './photos.js'
 import { createRepos } from './repository.js'
 import { adminRouter } from './routes/admin.js'
+import { guestbookRouter } from './routes/guestbook.js'
 import { publicRouter } from './routes/public.js'
 import { createStorage } from './storage.js'
 import { jsonForScript } from './view-helpers.js'
 
-export type AppDeps = { config: Config; pool: Pool; loginGuard?: LoginGuard }
+export type AppDeps = { config: Config; pool: Pool; loginGuard?: LoginGuard; pinGuard?: PinGuard }
 
-export function createApp({ config, pool, loginGuard = createLoginGuard() }: AppDeps) {
+export function createApp({ config, pool, loginGuard = createLoginGuard(), pinGuard = createPinGuard() }: AppDeps) {
   const app = express()
   app.disable('x-powered-by')
   // 같은 서버의 리버스 프록시(nginx 등)만 신뢰한다 (로그인 시도 제한의 IP 판별용)
@@ -65,6 +68,7 @@ export function createApp({ config, pool, loginGuard = createLoginGuard() }: App
   })
 
   const repos = createRepos(pool)
+  const guestbook = createGuestbookRepo(pool)
   const photos = createPhotoService(pool, createStorage(config.uploadDir))
   // 사진 파일 이름은 UUID라 내용이 바뀌지 않는다
   app.use('/uploads', express.static(config.uploadDir, { maxAge: '365d', immutable: true }))
@@ -74,6 +78,7 @@ export function createApp({ config, pool, loginGuard = createLoginGuard() }: App
   })
 
   app.use('/admin', adminRouter({ config, repos, photos, loginGuard }))
+  app.use(guestbookRouter({ guestbook, pinGuard }))
   app.use(publicRouter(repos))
 
   app.use(notFound)

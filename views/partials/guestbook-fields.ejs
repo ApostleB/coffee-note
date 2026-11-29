@@ -1,0 +1,14 @@
+<div>
+  <label class="form-label" for="gb-name">이름</label>
+  <input class="form-control <%= errors.authorName ? 'is-invalid' : '' %>" id="gb-name" name="authorName" value="<%= values.authorName %>" maxlength="20" autocomplete="nickname" required>
+  <% if (errors.authorName) { %><div class="invalid-feedback"><%= errors.authorName %></div><% } %>
+</div>
+<div>
+  <label class="form-label" for="gb-content">내용</label>
+  <textarea class="form-control <%= errors.content ? 'is-invalid' : '' %>" id="gb-content" name="content" rows="4" maxlength="1000" required><%= values.content %></textarea>
+  <% if (errors.content) { %><div class="invalid-feedback"><%= errors.content %></div><% } %>
+</div>
+<div class="form-check">
+  <input class="form-check-input" type="checkbox" id="gb-secret" name="isSecret" value="1" <%= values.isSecret ? 'checked' : '' %>>
+  <label class="form-check-label" for="gb-secret">관리자만 보기</label>
+</div>

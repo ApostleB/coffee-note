@@ -250,3 +250,8 @@
   }
   .coffee-bean-filter-grid { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
 }
+
+/* 방명록 */
+.coffee-guestbook { max-width: 760px; }
+.coffee-prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.coffee-pin { max-width: 10rem; }

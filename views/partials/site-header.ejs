@@ -4,6 +4,7 @@
       <i class="bi bi-cup-hot-fill text-primary"></i> Coffee Note
     </a>
     <span class="navbar-text small d-none d-sm-inline me-auto">나의 커피 기록</span>
+    <a class="btn btn-sm btn-outline-secondary<%= isAdmin ? ' me-2' : '' %>" href="/guestbook"><i class="bi bi-journal-text"></i> 방명록</a>
     <% if (isAdmin) { %>
       <a class="btn btn-sm btn-outline-secondary" href="/admin"><i class="bi bi-gear"></i> 관리</a>
     <% } %>

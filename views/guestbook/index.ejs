@@ -1,0 +1,58 @@
+<%- include('../partials/head') %>
+<%- include('../partials/site-header') %>
+<main class="container py-4 coffee-guestbook">
+  <h1 class="h4 mb-3"><i class="bi bi-journal-text"></i> 방명록</h1>
+
+  <form method="post" action="/guestbook" class="card card-body shadow-sm vstack gap-3 mb-4">
+    <% if (formError) { %>
+      <div class="alert alert-danger py-2 mb-0" role="alert"><%= formError %></div>
+    <% } %>
+    <%- include('../partials/guestbook-fields', { values, errors }) %>
+    <div>
+      <label class="form-label" for="gb-pin">비밀번호 <span class="small text-body-secondary">(숫자 4자리, 글을 수정할 때 필요합니다)</span></label>
+      <input class="form-control coffee-pin <%= errors.pin ? 'is-invalid' : '' %>" id="gb-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+      <% if (errors.pin) { %><div class="invalid-feedback"><%= errors.pin %></div><% } %>
+    </div>
+    <button class="btn btn-primary" type="submit">남기기</button>
+  </form>
+
+  <% if (entries.length === 0) { %>
+    <p class="text-center text-body-secondary py-5">아직 남겨진 글이 없습니다.</p>
+  <% } else { %>
+    <div class="vstack gap-2">
+      <% entries.forEach((e) => { %>
+        <article class="card">
+          <div class="card-body">
+            <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+              <strong><%= e.authorName %></strong>
+              <% if (e.isSecret && isAdmin) { %><span class="badge text-bg-secondary">비밀글</span><% } %>
+              <span class="small text-body-secondary"><%= e.createdLabel %></span>
+              <% if (e.edited) { %><span class="small text-body-secondary">(수정됨)</span><% } %>
+            </div>
+            <% if (e.content === null) { %>
+              <p class="mb-0 text-body-secondary">🔒 비밀글입니다</p>
+            <% } else { %>
+              <p class="mb-0 coffee-prewrap"><%= e.content %></p>
+            <% } %>
+            <div class="d-flex gap-2 justify-content-end mt-2">
+              <a class="btn btn-sm btn-outline-secondary" href="/guestbook/<%= e.id %>/edit">수정</a>
+              <% if (isAdmin) { %>
+                <form method="post" action="/admin/guestbook/<%= e.id %>/delete" class="m-0">
+                  <button class="btn btn-sm btn-outline-danger" type="submit">삭제</button>
+                </form>
+              <% } %>
+            </div>
+          </div>
+        </article>
+      <% }) %>
+    </div>
+    <% if (totalPages > 1) { %>
+      <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="페이지">
+        <% if (page > 1) { %><a class="btn btn-sm btn-outline-secondary" href="/guestbook?page=<%= page - 1 %>">이전</a><% } else { %><span></span><% } %>
+        <span class="small text-body-secondary"><%= page %> / <%= totalPages %></span>
+        <% if (page < totalPages) { %><a class="btn btn-sm btn-outline-secondary" href="/guestbook?page=<%= page + 1 %>">다음</a><% } else { %><span></span><% } %>
+      </nav>
+    <% } %>
+  <% } %>
+</main>
+<%- include('../partials/foot') %>
