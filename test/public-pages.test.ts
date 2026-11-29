@@ -49,6 +49,33 @@ describeDb('공개 페이지', () => {
     expect(res.text).toContain('/js/home-main.js')
   })
 
+  const tabsOf = (html: string) =>
+    [...html.matchAll(/<(?:button|a)[^>]*class="nav-link[^"]*"[^>]*>\s*([^<\s][^<]*?)\s*(?:<|$)/g)].map((m) => m[1])
+
+  it('홈 탭 줄: 원두 노트, 카페 후기, 방명록 순서와 방명록 링크', async () => {
+    const res = await request(app).get('/')
+    expect(tabsOf(res.text)).toEqual(['원두 노트', '카페 후기', '방명록'])
+    expect(res.text).toMatch(/<a class="nav-link" href="\/guestbook">방명록<\/a>/)
+    expect(res.text).not.toMatch(/data-scope-tab="guestbook"/)
+    expect(res.text).toMatch(/class="nav-link active" data-scope-tab="bean"/)
+  })
+
+  it('?scope=cafe 이면 카페 후기 탭이 active, 그 외 값은 원두 노트', async () => {
+    const cafe = await request(app).get('/?scope=cafe')
+    expect(cafe.text).toMatch(/class="nav-link active" data-scope-tab="cafe"/)
+    expect(cafe.text).toMatch(/data-scope-tab="bean"(?! aria)/)
+    for (const q of ['/?scope=bean', '/?scope=x', '/?scope=cafe&scope=bean']) {
+      const res = await request(app).get(q)
+      expect(res.text).toMatch(/class="nav-link active" data-scope-tab="bean"/)
+    }
+  })
+
+  it('헤더에 방명록 버튼이 없다', async () => {
+    const res = await request(app).get('/')
+    const header = res.text.slice(res.text.indexOf('<header'), res.text.indexOf('</header>'))
+    expect(header).not.toContain('/guestbook')
+  })
+
   it('상세 페이지', async () => {
     const res = await request(app).get('/beans/1')
     expect(res.status).toBe(200)

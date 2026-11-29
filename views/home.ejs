@@ -1,18 +1,7 @@
 <%- include('partials/head') %>
 <%- include('partials/site-header') %>
 <main class="container pb-5">
-  <ul class="nav nav-underline mt-3" id="scope-tabs">
-    <li class="nav-item">
-      <button type="button" class="nav-link active" data-scope-tab="bean" aria-current="true">
-        원두 노트 <span class="badge rounded-pill bg-body-tertiary text-body-secondary"><%= counts.bean %></span>
-      </button>
-    </li>
-    <li class="nav-item">
-      <button type="button" class="nav-link" data-scope-tab="cafe">
-        카페 후기 <span class="badge rounded-pill bg-body-tertiary text-body-secondary"><%= counts.cafe %></span>
-      </button>
-    </li>
-  </ul>
+  <%- include('partials/scope-tabs', { active: activeScope, counts }) %>
 
   <form id="toolbar" class="coffee-toolbar sticky-top py-3" role="search">
     <div class="row g-2 align-items-center">

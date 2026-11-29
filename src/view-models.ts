@@ -32,6 +32,8 @@ export type HomeModel = {
   indexJson: string
   counts: Record<Kind, number>
   shops: string[]
+  /** 서버 렌더 시 active인 탭 (home.js가 초기 범위로 읽는다) */
+  activeScope: Kind
   beanOptions: Record<'country' | 'process' | 'roastLevel' | 'variety' | 'brewMethod' | 'flavorTag', string[]>
 }
 
@@ -108,6 +110,7 @@ export function buildHomeModel(beans: Entity[], cafes: Entity[], today: string =
     cards: pairs.map(([def, entity]) => toCardModel(def, entity, today)),
     indexJson: jsonForScript(entries),
     counts: { bean: beans.length, cafe: cafes.length },
+    activeScope: 'bean',
     shops: [...new Set(entries.filter((entry) => entry.kind === DEFAULT_SCOPE).map((entry) => entry.shop))].sort(collator.compare),
   }
 }

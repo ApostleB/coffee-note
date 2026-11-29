@@ -7,9 +7,9 @@ import { buildDetailModel, buildHomeModel } from '../view-models.js'
 export function publicRouter(repos: Repos): Router {
   const router = Router()
 
-  router.get('/', async (_req, res) => {
+  router.get('/', async (req, res) => {
     const [beans, cafes] = await Promise.all([repos.bean.list(), repos.cafe.list()])
-    res.render('home', buildHomeModel(beans, cafes))
+    res.render('home', { ...buildHomeModel(beans, cafes), activeScope: req.query.scope === 'cafe' ? 'cafe' : 'bean' })
   })
 
   for (const def of Object.values(DEFS)) {

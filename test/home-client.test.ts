@@ -93,6 +93,19 @@ describe('홈 화면 스크립트', () => {
   it('범위 셀렉트와 전체 탭을 렌더링하지 않는다', () => {
     expect(document.querySelector('select[name=scope]')).toBeNull()
     expect([...document.querySelectorAll<HTMLElement>('[data-scope-tab]')].map(tab => tab.dataset.scopeTab)).toEqual(['bean', 'cafe'])
+    const guestbook = document.querySelector<HTMLAnchorElement>('#scope-tabs a[href="/guestbook"]')!
+    expect(guestbook.textContent?.trim()).toBe('방명록')
+    expect(guestbook.hasAttribute('data-scope-tab')).toBe(false)
+  })
+
+  it('방명록 링크를 눌러도 탭 전환·필터 상태가 바뀌지 않는다', () => {
+    const link = document.querySelector<HTMLAnchorElement>('#scope-tabs a[href="/guestbook"]')!
+    const before = visibleKeys()
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(visibleKeys()).toEqual(before)
+    expect($('[data-scope-tab="bean"]').classList.contains('active')).toBe(true)
   })
 
   it('카페 탭: 가게 목록이 바뀌고 로스팅순은 고를 수 없다', () => {

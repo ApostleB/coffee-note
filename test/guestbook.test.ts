@@ -47,11 +47,15 @@ describeDb('방명록', () => {
   }
 
   describe('목록과 작성', () => {
-    it('빈 목록과 작성 폼, 헤더 링크', async () => {
+    it('빈 목록과 작성 폼, 탭 줄', async () => {
       const res = await request(app).get('/guestbook')
       expect(res.status).toBe(200)
       expect(res.headers['cache-control']).toBe('no-store')
-      expect(res.text).toContain('href="/guestbook"')
+      expect(res.text).toMatch(/<a class="nav-link active" href="\/guestbook" aria-current="page">방명록<\/a>/)
+      expect(res.text).toContain('<a class="nav-link" href="/">원두 노트</a>')
+      expect(res.text).toContain('<a class="nav-link" href="/?scope=cafe">카페 후기</a>')
+      expect(res.text).not.toContain('data-scope-tab')
+      expect(res.text).not.toContain('badge rounded-pill')
       expect(res.text).toContain('name="authorName"')
       expect(res.text).toContain('name="content"')
       expect(res.text).toContain('name="pin"')

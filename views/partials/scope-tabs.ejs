@@ -1,0 +1,21 @@
+<%
+  // active: 'bean' | 'cafe' | 'guestbook', counts: 홈에서만 넘기는 원두·카페 개수(선택)
+  const onGuestbook = active === 'guestbook'
+  const badge = (n) => counts ? ` <span class="badge rounded-pill bg-body-tertiary text-body-secondary">${n}</span>` : ''
+%>
+<ul class="nav nav-underline mt-3 flex-nowrap" id="scope-tabs">
+  <% [['bean', '원두 노트', '/'], ['cafe', '카페 후기', '/?scope=cafe']].forEach(([key, label, href]) => { %>
+    <li class="nav-item">
+      <% if (onGuestbook) { %>
+        <a class="nav-link" href="<%= href %>"><%= label %></a>
+      <% } else { %>
+        <button type="button" class="nav-link<%= active === key ? ' active' : '' %>" data-scope-tab="<%= key %>"<%- active === key ? ' aria-current="true"' : '' %>>
+          <%= label %><%- badge(counts && counts[key]) %>
+        </button>
+      <% } %>
+    </li>
+  <% }) %>
+  <li class="nav-item">
+    <a class="nav-link<%= onGuestbook ? ' active' : '' %>" href="/guestbook"<%- onGuestbook ? ' aria-current="page"' : '' %>>방명록</a>
+  </li>
+</ul>
