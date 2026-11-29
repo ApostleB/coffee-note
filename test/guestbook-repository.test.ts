@@ -58,6 +58,13 @@ describeDb('방명록 저장소', () => {
     expect((await repo.create(input(5), 'h', meta('203.0.113.2'))).ok).toBe(true)
   })
 
+  it('isLimited: 한도에 이른 클라이언트만 true (삭제된 글 포함)', async () => {
+    expect(await repo.isLimited('203.0.113.1')).toBe(false)
+    for (let i = 1; i <= GUESTBOOK_DAILY_LIMIT; i++) await repo.create(input(i), 'h', meta())
+    expect(await repo.isLimited('203.0.113.1')).toBe(true)
+    expect(await repo.isLimited('203.0.113.2')).toBe(false)
+  })
+
   it('24시간이 지난 글은 개수에서 빠진다', async () => {
     await pool.query(
       `INSERT INTO guestbook_entries (author_name, content, pin_hash, ip, user_agent, client_key, created_at)

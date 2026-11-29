@@ -16,6 +16,8 @@ export type GuestbookRepo = {
     pinHash: string,
     meta: RequestMeta,
   ): Promise<{ ok: true; id: number } | { ok: false; reason: 'limit' }>
+  /** 같은 클라이언트가 이미 한도에 이르렀는지 (락 없이 미리 보는 값. 최종 판단은 create가 한다) */
+  isLimited(clientKey: string): Promise<boolean>
   list(page: number): Promise<{ entries: EntryRow[]; page: number; totalPages: number }>
   get(id: number): Promise<EntryRow | null>
   getPinHash(id: number): Promise<string | null>
@@ -37,17 +39,24 @@ const toRow = (row: Row): EntryRow => ({
   edited: row.edited,
 })
 
+const COUNT_RECENT_SQL = `SELECT count(*)::int AS n FROM guestbook_entries
+  WHERE client_key = $1 AND created_at > now() - make_interval(hours => $2)`
+
 export function createGuestbookRepo(pool: Pool): GuestbookRepo {
   return {
+    async isLimited(clientKey) {
+      const { rows } = await pool.query<{ n: number }>(COUNT_RECENT_SQL, [clientKey, GUESTBOOK_WINDOW_HOURS])
+      return rows[0]!.n >= GUESTBOOK_DAILY_LIMIT
+    },
+
     async create(input, pinHash, meta) {
       return withTransaction(pool, async (client) => {
         // 같은 클라이언트의 동시 작성을 직렬화해 한도를 넘지 못하게 한다 (트랜잭션이 끝나면 풀린다)
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [meta.clientKey])
-        const { rows: counted } = await client.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM guestbook_entries
-           WHERE client_key = $1 AND created_at > now() - make_interval(hours => $2)`,
-          [meta.clientKey, GUESTBOOK_WINDOW_HOURS],
-        )
+        const { rows: counted } = await client.query<{ n: number }>(COUNT_RECENT_SQL, [
+          meta.clientKey,
+          GUESTBOOK_WINDOW_HOURS,
+        ])
         if (counted[0]!.n >= GUESTBOOK_DAILY_LIMIT) return { ok: false as const, reason: 'limit' as const }
         const { rows } = await client.query<{ id: number }>(
           `INSERT INTO guestbook_entries (author_name, content, is_secret, pin_hash, ip, user_agent, client_key)

@@ -8,7 +8,8 @@ import { hashPin, isValidPin, verifyPin } from '../guestbook-pin.js'
 import { toEntryView } from '../guestbook-view.js'
 import { clientKey } from '../login-guard.js'
 
-export type GuestbookDeps = { guestbook: GuestbookRepo; pinGuard: PinGuard }
+/** pepper: PIN 해시에 섞는 서버 비밀값 (config.sessionSecret) */
+export type GuestbookDeps = { guestbook: GuestbookRepo; pinGuard: PinGuard; pepper: string }
 
 const EMPTY_VALUES: EntryValues = { authorName: '', content: '', isSecret: false }
 
@@ -22,7 +23,7 @@ function pageOf(value: unknown): number {
   return typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1
 }
 
-export function guestbookRouter({ guestbook, pinGuard }: GuestbookDeps): Router {
+export function guestbookRouter({ guestbook, pinGuard, pepper }: GuestbookDeps): Router {
   const router = Router()
   // 비밀글·PIN 화면이 중간 캐시에 남지 않게 한다
   router.use('/guestbook', (_req, res, next) => {
@@ -60,14 +61,22 @@ export function guestbookRouter({ guestbook, pinGuard }: GuestbookDeps): Router 
       await renderIndex(res, { page: 1, status: 400, values, errors })
       return
     }
-    const created = await guestbook.create(data, await hashPin(pin), requestMeta(req))
-    if (!created.ok) {
-      await renderIndex(res, {
+    const meta = requestMeta(req)
+    const limited = () =>
+      renderIndex(res, {
         page: 1,
         status: 429,
         values,
         formError: `하루 작성 횟수(${GUESTBOOK_DAILY_LIMIT}회)를 초과했습니다. 내일 다시 남겨 주세요.`,
       })
+    // 한도를 넘은 요청이 비싼 PIN 해시 계산을 하지 않도록 먼저 확인한다 (최종 판단은 create의 락 안에서)
+    if (await guestbook.isLimited(meta.clientKey)) {
+      await limited()
+      return
+    }
+    const created = await guestbook.create(data, await hashPin(pin, pepper), meta)
+    if (!created.ok) {
+      await limited()
       return
     }
     res.redirect(303, '/guestbook')
@@ -94,7 +103,7 @@ export function guestbookRouter({ guestbook, pinGuard }: GuestbookDeps): Router 
     const pin: unknown = req.body?.pin
     let valid: boolean
     try {
-      valid = isValidPin(pin) && (await verifyPin(pin, pinHash))
+      valid = isValidPin(pin) && (await verifyPin(pin, pinHash, pepper))
     } catch (err) {
       // 검증 자체가 예외로 끝난 시도는 실패로 세지 않고 자리만 돌려준다
       attempt.release()

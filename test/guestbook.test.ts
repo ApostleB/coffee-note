@@ -1,11 +1,18 @@
 import type { Express } from 'express'
 import type { Pool } from 'pg'
 import request from 'supertest'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { createPinGuard, type PinGuard } from '../src/guestbook-guard.js'
+import { hashPin } from '../src/guestbook-pin.js'
 import { createTestPool, describeDb, resetData } from './db.js'
 import { TEST_PASSWORD, testConfig } from './helpers.js'
+
+// 한도 초과 요청이 비싼 scrypt 계산을 하지 않는지 세기 위해 hashPin을 감싼다
+vi.mock('../src/guestbook-pin.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/guestbook-pin.js')>()
+  return { ...actual, hashPin: vi.fn(actual.hashPin) }
+})
 
 const IP = '203.0.113.77'
 const UA = 'GuestbookSecretAgent/9.9'
@@ -110,6 +117,16 @@ describeDb('방명록', () => {
         .expect(303)
       const { rows } = await pool.query('SELECT user_agent FROM guestbook_entries')
       expect(rows[0].user_agent).toHaveLength(500)
+    })
+
+    it('한도를 넘은 요청은 PIN 해시를 계산하기 전에 429가 된다', async () => {
+      for (let i = 0; i < 3; i++) await write(entry()).expect(303)
+      vi.mocked(hashPin).mockClear()
+      await write(entry()).expect(429)
+      expect(hashPin).not.toHaveBeenCalled()
+      // 정상 작성은 해시를 한 번 계산한다
+      await write(entry(), '203.0.113.201').expect(303)
+      expect(hashPin).toHaveBeenCalledTimes(1)
     })
 
     it('다른 사이트에서 보낸 POST는 403', async () => {
