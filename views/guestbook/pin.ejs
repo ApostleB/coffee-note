@@ -1,0 +1,21 @@
+<%- include('../partials/head') %>
+<%- include('../partials/site-header') %>
+<main class="container py-4 coffee-guestbook">
+  <div class="card shadow-sm mx-auto coffee-login">
+    <div class="card-body p-4">
+      <h1 class="h5 mb-3"><i class="bi bi-pencil-square"></i> 글 수정</h1>
+      <% if (error) { %>
+        <div class="alert alert-danger py-2" role="alert"><%= error %></div>
+      <% } %>
+      <form method="post" action="/guestbook/<%= id %>/edit" class="vstack gap-3">
+        <div>
+          <label class="form-label" for="gb-pin">비밀번호 (숫자 4자리)</label>
+          <input class="form-control" id="gb-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required autofocus>
+        </div>
+        <button class="btn btn-primary" type="submit">확인</button>
+      </form>
+    </div>
+  </div>
+  <p class="text-center mt-3 mb-0"><a class="small text-body-secondary" href="/guestbook">방명록으로</a></p>
+</main>
+<%- include('../partials/foot') %>

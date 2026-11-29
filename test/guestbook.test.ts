@@ -141,4 +141,120 @@ describeDb('방명록', () => {
       expect((await request(app).get('/guestbook?page=abc')).text).toContain('작성자1<')
     })
   })
+
+  describe('수정', () => {
+    const SECRET = '아무도모르는비밀내용'
+    async function createEntry(extra: Record<string, string> = {}, ip = IP): Promise<number> {
+      await write(entry(extra), ip).expect(303)
+      const { rows } = await pool.query('SELECT max(id)::int AS id FROM guestbook_entries')
+      return rows[0].id
+    }
+    const editPost = (id: number, fields: Record<string, string>, ip = IP) =>
+      request(app).post(`/guestbook/${id}/edit`).set('X-Forwarded-For', ip).type('form').send(fields)
+    const update = (id: number, fields: Record<string, string>, ip = IP) =>
+      request(app)
+        .post(`/guestbook/${id}`)
+        .set('X-Forwarded-For', ip)
+        .set('User-Agent', 'Editor/2')
+        .type('form')
+        .send(fields)
+
+    it('GET은 PIN 입력 폼만 보여주고 비밀글 본문은 없다', async () => {
+      const id = await createEntry({ content: SECRET, isSecret: '1' })
+      const res = await request(app).get(`/guestbook/${id}/edit`)
+      expect(res.status).toBe(200)
+      expect(res.text).toContain('name="pin"')
+      expect(res.text).not.toContain(SECRET)
+      expect(res.text).not.toContain('name="content"')
+    })
+
+    it('PIN이 틀리면 403이고 본문이 없다', async () => {
+      const id = await createEntry({ content: SECRET, isSecret: '1' })
+      const res = await editPost(id, { pin: '9999' }).expect(403)
+      expect(res.text).toContain('비밀번호가 올바르지 않습니다')
+      expect(res.text).not.toContain(SECRET)
+      await update(id, { pin: '9999', authorName: '해커', content: '변조', isSecret: '' }).expect(403)
+      const { rows } = await pool.query('SELECT author_name FROM guestbook_entries WHERE id = $1', [id])
+      expect(rows[0].author_name).toBe('민수')
+      expect((await pool.query('SELECT 1 FROM guestbook_entry_revisions')).rows).toHaveLength(0)
+    })
+
+    it('PIN이 맞으면 기존 값이 채워진 폼을 보여주고 pin은 hidden', async () => {
+      const id = await createEntry({ content: SECRET, isSecret: '1', pin: '0042' })
+      const res = await editPost(id, { pin: '0042' }).expect(200)
+      expect(res.text).toContain(SECRET)
+      expect(res.text).toContain('value="민수"')
+      expect(res.text).toMatch(/type="hidden" name="pin" value="0042"/)
+      expect(res.text).toContain('checked')
+    })
+
+    it('앞자리 0 PIN으로 수정되고 수정 전 값이 revision에 남는다', async () => {
+      const id = await createEntry({ pin: '0123' })
+      const res = await update(id, { pin: '0123', authorName: '새이름', content: '새내용', isSecret: '1' }).expect(303)
+      expect(res.headers.location).toBe('/guestbook')
+      const { rows } = await pool.query('SELECT author_name, content, is_secret FROM guestbook_entries WHERE id = $1', [id])
+      expect(rows[0]).toEqual({ author_name: '새이름', content: '새내용', is_secret: true })
+      const revisions = await pool.query(
+        'SELECT author_name, content, is_secret, ip, user_agent FROM guestbook_entry_revisions',
+      )
+      expect(revisions.rows).toEqual([
+        { author_name: '민수', content: '안녕하세요', is_secret: false, ip: IP, user_agent: 'Editor/2' },
+      ])
+      const list = await (await adminAgent()).get('/guestbook')
+      expect(list.text).toContain('(수정됨)')
+      expect(list.text).toContain('새내용')
+    })
+
+    it('수정 폼 검증 오류는 400, 입력값 유지, 변경 없음', async () => {
+      const id = await createEntry()
+      const res = await update(id, { pin: '0123', authorName: '새이름', content: '', isSecret: '' }).expect(400)
+      expect(res.text).toContain('value="새이름"')
+      expect(res.text).toContain('내용을(를) 입력하세요')
+      const { rows } = await pool.query('SELECT content FROM guestbook_entries WHERE id = $1', [id])
+      expect(rows[0].content).toBe('안녕하세요')
+    })
+
+    it('PIN 5회 실패면 10분 차단 (맞는 PIN도 429), 다른 글·다른 IP는 영향 없음', async () => {
+      const id = await createEntry({}, '203.0.113.1')
+      const other = await createEntry({}, '203.0.113.2')
+      for (let i = 0; i < 5; i++) await editPost(id, { pin: '9999' }, '203.0.113.50').expect(403)
+      const blocked = await editPost(id, { pin: '0123' }, '203.0.113.50').expect(429)
+      expect(blocked.headers['retry-after']).toBeTruthy()
+      await update(id, { pin: '0123', authorName: 'a', content: 'b' }, '203.0.113.50').expect(429)
+      await editPost(other, { pin: '0123' }, '203.0.113.50').expect(200)
+      await editPost(id, { pin: '0123' }, '203.0.113.51').expect(200)
+    })
+
+    it('수정 저장 요청의 PIN 실패도 같은 제한에 걸린다', async () => {
+      const id = await createEntry()
+      for (let i = 0; i < 5; i++) await update(id, { pin: '9999', authorName: 'a', content: 'b' }).expect(403)
+      await editPost(id, { pin: '0123' }).expect(429)
+    })
+
+    it('PIN 성공하면 실패 기록이 초기화된다', async () => {
+      const id = await createEntry()
+      for (let i = 0; i < 4; i++) await editPost(id, { pin: '9999' }).expect(403)
+      await editPost(id, { pin: '0123' }).expect(200)
+      for (let i = 0; i < 4; i++) await editPost(id, { pin: '9999' }).expect(403)
+    })
+
+    it('삭제된 글은 모든 수정 경로에서 404', async () => {
+      const id = await createEntry()
+      await pool.query('UPDATE guestbook_entries SET deleted_at = now()')
+      await request(app).get(`/guestbook/${id}/edit`).expect(404)
+      await editPost(id, { pin: '0123' }).expect(404)
+      await update(id, { pin: '0123', authorName: 'a', content: 'b' }).expect(404)
+      await request(app).get('/guestbook/abc/edit').expect(404)
+    })
+
+    it('다른 사이트에서 보낸 수정 POST는 403', async () => {
+      const id = await createEntry()
+      await request(app)
+        .post(`/guestbook/${id}/edit`)
+        .set('Origin', 'https://evil.example')
+        .type('form')
+        .send({ pin: '0123' })
+        .expect(403)
+    })
+  })
 })

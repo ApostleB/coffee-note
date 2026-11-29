@@ -1,9 +1,10 @@
 import { Router, type Request, type Response } from 'express'
 import { sameOriginOnly } from '../auth.js'
+import { HttpError, parseId } from '../errors.js'
 import { GUESTBOOK_DAILY_LIMIT, type GuestbookRepo, type RequestMeta } from '../guestbook.js'
 import type { PinGuard } from '../guestbook-guard.js'
 import { parseEntryFields, type EntryErrors, type EntryValues } from '../guestbook-input.js'
-import { hashPin, isValidPin } from '../guestbook-pin.js'
+import { hashPin, isValidPin, verifyPin } from '../guestbook-pin.js'
 import { toEntryView } from '../guestbook-view.js'
 import { clientKey } from '../login-guard.js'
 
@@ -21,7 +22,7 @@ function pageOf(value: unknown): number {
   return typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1
 }
 
-export function guestbookRouter({ guestbook }: GuestbookDeps): Router {
+export function guestbookRouter({ guestbook, pinGuard }: GuestbookDeps): Router {
   const router = Router()
   // 비밀글·PIN 화면이 중간 캐시에 남지 않게 한다
   router.use('/guestbook', (_req, res, next) => {
@@ -69,6 +70,69 @@ export function guestbookRouter({ guestbook }: GuestbookDeps): Router {
       })
       return
     }
+    res.redirect(303, '/guestbook')
+  })
+
+  const entryNotFound = () => new HttpError(404, '글을 찾을 수 없습니다')
+
+  function renderPin(res: Response, id: number, status: number, error: string | null): void {
+    res.status(status).render('guestbook/pin', { title: '방명록 글 수정', id, error })
+  }
+
+  /** 요청의 PIN을 확인한다. 통과하면 PIN을, 아니면 응답을 이미 보냈으므로 null을 돌려준다 */
+  async function authorize(req: Request, res: Response, id: number): Promise<string | null> {
+    const pinHash = await guestbook.getPinHash(id)
+    if (pinHash === null) throw entryNotFound()
+    const ip = req.ip ?? ''
+    const state = pinGuard.check(id, ip)
+    if (state.blocked) {
+      const minutes = Math.ceil(state.retryAfterMs / 60_000)
+      res.set('Retry-After', String(Math.ceil(state.retryAfterMs / 1000)))
+      renderPin(res, id, 429, `비밀번호를 너무 많이 틀렸습니다. ${minutes}분 후 다시 시도하세요.`)
+      return null
+    }
+    const pin: unknown = req.body?.pin
+    if (!isValidPin(pin) || !(await verifyPin(pin, pinHash))) {
+      pinGuard.recordFailure(id, ip)
+      renderPin(res, id, 403, '비밀번호가 올바르지 않습니다.')
+      return null
+    }
+    pinGuard.recordSuccess(id, ip)
+    return pin
+  }
+
+  // 비밀글이어도 PIN을 확인하기 전에는 본문을 보여주지 않는다
+  router.get('/guestbook/:id/edit', async (req, res) => {
+    const id = parseId(req.params.id)
+    if (!(await guestbook.get(id))) throw entryNotFound()
+    renderPin(res, id, 200, null)
+  })
+
+  router.post('/guestbook/:id/edit', async (req, res) => {
+    const id = parseId(req.params.id)
+    const pin = await authorize(req, res, id)
+    if (pin === null) return
+    const entry = await guestbook.get(id)
+    if (!entry) throw entryNotFound()
+    res.render('guestbook/edit', {
+      title: '방명록 글 수정',
+      id,
+      pin,
+      values: { authorName: entry.authorName, content: entry.content, isSecret: entry.isSecret },
+      errors: {},
+    })
+  })
+
+  router.post('/guestbook/:id', async (req, res) => {
+    const id = parseId(req.params.id)
+    const pin = await authorize(req, res, id)
+    if (pin === null) return
+    const { data, values, errors } = parseEntryFields(req.body)
+    if (Object.keys(errors).length > 0) {
+      res.status(400).render('guestbook/edit', { title: '방명록 글 수정', id, pin, values, errors })
+      return
+    }
+    if (!(await guestbook.update(id, data, requestMeta(req)))) throw entryNotFound()
     res.redirect(303, '/guestbook')
   })
 
