@@ -141,6 +141,15 @@ describeDb('방명록', () => {
       await write(entry(), '203.0.113.200').expect(303)
     })
 
+    it('같은 IPv6 /56 안의 주소는 한 클라이언트로 묶어 한도를 센다', async () => {
+      for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2::2', '2001:db8:1:ff::3']) await write(entry(), ip).expect(303)
+      await write(entry(), '2001:db8:1:80::9').expect(429)
+      // 다른 /56은 별개
+      await write(entry(), '2001:db8:1:100::1').expect(303)
+      const { rows } = await pool.query('SELECT DISTINCT client_key FROM guestbook_entries ORDER BY client_key')
+      expect(rows.map((r) => r.client_key)).toEqual(['2001:db8:1:0::/56', '2001:db8:1:100::/56'])
+    })
+
     it('20개씩 페이지로 나눈다', async () => {
       for (let i = 1; i <= 25; i++) {
         await pool.query(
@@ -183,6 +192,29 @@ describeDb('방명록', () => {
       expect(res.text).toContain('name="pin"')
       expect(res.text).not.toContain(SECRET)
       expect(res.text).not.toContain('name="content"')
+    })
+
+    it('수정 흐름의 어떤 응답에도 ip·user_agent·pin_hash가 없다', async () => {
+      const id = await createEntry({ content: SECRET, isSecret: '1' })
+      const { rows } = await pool.query('SELECT pin_hash FROM guestbook_entries WHERE id = $1', [id])
+      const pinHash: string = rows[0].pin_hash
+      const withUa = (r: request.Test) => r.set('X-Forwarded-For', IP).set('User-Agent', UA)
+      const responses = [
+        await withUa(request(app).get(`/guestbook/${id}/edit`)),
+        await withUa(request(app).post(`/guestbook/${id}/edit`).type('form').send({ pin: '9999' })),
+        await withUa(request(app).post(`/guestbook/${id}/edit`).type('form').send({ pin: '0123' })),
+        await withUa(request(app).post(`/guestbook/${id}`).type('form').send({ pin: '0123', authorName: '', content: '' })),
+        await withUa(request(app).post(`/guestbook/${id}`).type('form').send({ pin: '0123', authorName: 'a', content: 'b' })),
+        await withUa(request(app).get('/guestbook')),
+      ]
+      expect(responses.map((r) => r.status)).toEqual([200, 403, 200, 400, 303, 200])
+      for (const res of responses) {
+        const everything = JSON.stringify(res.headers) + res.text
+        expect(everything).not.toContain(IP)
+        expect(everything).not.toContain('GuestbookSecretAgent')
+        expect(everything).not.toContain(pinHash)
+        expect(everything).not.toContain('scrypt$')
+      }
     })
 
     it('PIN이 틀리면 403이고 본문이 없다', async () => {

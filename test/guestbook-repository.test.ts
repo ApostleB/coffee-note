@@ -112,6 +112,15 @@ describeDb('방명록 저장소', () => {
     })
   })
 
+  it('수정 중 UPDATE가 실패하면 revision도 남지 않는다 (원자성)', async () => {
+    const created = await repo.create(input(1), 'h', meta())
+    if (!created.ok) throw new Error('작성 실패')
+    // NUL 문자는 PostgreSQL text에 넣을 수 없어, revision INSERT 뒤의 UPDATE가 실패한다
+    await expect(repo.update(created.id, { authorName: 'a', content: 'x\u0000y', isSecret: false }, meta())).rejects.toThrow()
+    expect((await pool.query('SELECT 1 FROM guestbook_entry_revisions')).rows).toHaveLength(0)
+    expect(await repo.get(created.id)).toMatchObject({ authorName: '이름1', content: '내용1', edited: false })
+  })
+
   it('삭제된 글은 get/getPinHash/update/remove 모두 없는 것으로 취급한다', async () => {
     const created = await repo.create(input(1), 'h', meta())
     if (!created.ok) throw new Error('작성 실패')
