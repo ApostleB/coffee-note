@@ -22,7 +22,7 @@ describeDb('migrate', () => {
       'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name',
       [TEST_SCHEMA],
     )
-    expect(rows.map((r) => r.table_name)).toEqual(['beans', 'cafe_visit_beans', 'cafe_visits', 'photos', 'schema_migrations'])
+    expect(rows.map((r) => r.table_name)).toEqual(['beans', 'cafe_visit_beans', 'cafe_visits', 'guestbook_entries', 'guestbook_entry_revisions', 'photos', 'schema_migrations'])
   })
 
   it('두 번째 실행은 아무것도 적용하지 않는다', async () => {
@@ -94,7 +94,7 @@ describeDb('migrate 002_variety_array', () => {
     }
     await pool.query('INSERT INTO cafe_visits (menu, cafe_name, variety) VALUES ($1, $2, $3), ($4, $2, $5)', ['r', 'c', '\u00A0', 's', '\u3000A,\uFEFFA\u2029,B'])
 
-    expect(await migrate(pool, () => {})).toEqual(['002_variety_array.sql', '003_cafe_visit_beans.sql'])
+    expect(await migrate(pool, () => {})).toEqual(['002_variety_array.sql', '003_cafe_visit_beans.sql', '004_guestbook.sql'])
 
     const beans = await pool.query('SELECT name, variety FROM beans ORDER BY name')
     expect(beans.rows).toEqual([
@@ -180,7 +180,7 @@ describeDb('migrate 003_cafe_visit_beans', () => {
     )
     await pool.query("INSERT INTO photos (cafe_visit_id, file_name, thumb_name) VALUES (1, 'a', 'b')")
 
-    expect(await migrate(pool, () => {})).toEqual(['003_cafe_visit_beans.sql'])
+    expect(await migrate(pool, () => {})).toEqual(['003_cafe_visit_beans.sql', '004_guestbook.sql'])
 
     const visits = await pool.query('SELECT id, cafe_name, visited_at, rating, address, map_url, mood_memo, memo FROM cafe_visits ORDER BY id')
     expect(visits.rows).toEqual([

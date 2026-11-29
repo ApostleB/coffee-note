@@ -33,5 +33,7 @@ export async function createTestPool(): Promise<Pool> {
 }
 
 export async function resetData(pool: Pool): Promise<void> {
-  await pool.query('TRUNCATE photos, beans, cafe_visits RESTART IDENTITY CASCADE')
+  await pool.query(
+    'TRUNCATE photos, beans, cafe_visits, guestbook_entry_revisions, guestbook_entries RESTART IDENTITY CASCADE',
+  )
 }
