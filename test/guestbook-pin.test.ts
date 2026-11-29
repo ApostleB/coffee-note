@@ -1,7 +1,20 @@
+import { createHmac, randomBytes, scrypt } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { hashPin, isValidPin, verifyPin } from '../src/guestbook-pin.js'
 
 const SECRET = 's'.repeat(32)
+
+/** 구현과 별개로, 용도 문자열(purpose)을 지정해 같은 방식의 저장값을 만든다 */
+function storedWith(purpose: string, pin: string): Promise<string> {
+  const pinKey = createHmac('sha256', SECRET).update(purpose).digest()
+  const peppered = createHmac('sha256', pinKey).update(pin).digest()
+  const salt = randomBytes(16)
+  return new Promise((resolve, reject) => {
+    scrypt(peppered, salt, 32, (err, key) =>
+      err ? reject(err) : resolve(`scrypt$${salt.toString('hex')}$${key.toString('hex')}`),
+    )
+  })
+}
 
 describe('isValidPin', () => {
   it('숫자 4자리 문자열만 통과(앞자리 0 포함)', () => {
@@ -33,6 +46,11 @@ describe('hashPin / verifyPin', () => {
   it('서버 비밀값(pepper)이 다르면 같은 PIN도 통과하지 못한다', async () => {
     const stored = await hashPin('0123', SECRET)
     expect(await verifyPin('0123', stored, 'x'.repeat(32))).toBe(false)
+  })
+
+  it('sessionSecret에서 용도별로 파생한 키를 쓴다 (용도 문자열이 다르면 검증 실패)', async () => {
+    expect(await verifyPin('0123', await storedWith('coffee-note:guestbook-pin:v1', '0123'), SECRET)).toBe(true)
+    expect(await verifyPin('0123', await storedWith('coffee-note:other-purpose:v1', '0123'), SECRET)).toBe(false)
   })
 
   it('저장값 형식이 깨졌으면 false', async () => {

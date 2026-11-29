@@ -19,7 +19,7 @@ pnpm migrate           # 테이블 생성
 | `DATABASE_URL` | PostgreSQL 접속 문자열 |
 | `TEST_DATABASE_URL` | 통합 테스트용 (같은 DB여도 됨. `coffee_note_test` 스키마만 사용) |
 | `ADMIN_PASSWORD` | 관리자 비밀번호 (4자 이상) |
-| `SESSION_SECRET` | 쿠키 서명 키 (32자 이상, `openssl rand -hex 32`) |
+| `SESSION_SECRET` | 쿠키 서명 키 (32자 이상, `openssl rand -hex 32`). 방명록 PIN 해시의 키도 여기서 파생한다. **바꾸면 관리자 로그인이 풀리고 기존 방명록 글의 PIN 수정도 불가능해진다** |
 | `UPLOAD_DIR` | 사진 저장 경로 (기본 `./uploads`) |
 | `PORT` | 포트 (기본 4000) |
 | `COOKIE_SECURE` | HTTPS로 서비스하면 `true` |
