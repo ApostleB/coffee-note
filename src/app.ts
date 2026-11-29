@@ -77,7 +77,7 @@ export function createApp({ config, pool, loginGuard = createLoginGuard(), pinGu
     res.json({ ok: true })
   })
 
-  app.use('/admin', adminRouter({ config, repos, photos, loginGuard }))
+  app.use('/admin', adminRouter({ config, repos, photos, loginGuard, guestbook }))
   app.use(guestbookRouter({ guestbook, pinGuard }))
   app.use(publicRouter(repos))
 

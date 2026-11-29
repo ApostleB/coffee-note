@@ -257,4 +257,64 @@ describeDb('방명록', () => {
         .expect(403)
     })
   })
+
+  describe('비밀글과 관리자 삭제', () => {
+    const SECRET = '관리자만읽는내용'
+
+    it('비밀글 본문은 비관리자 응답에 없고 관리자에게는 있다', async () => {
+      await write(entry({ authorName: '비밀이', content: SECRET, isSecret: '1' })).expect(303)
+      const anonymous = await request(app).get('/guestbook')
+      expect(anonymous.text).toContain('🔒 비밀글입니다')
+      expect(anonymous.text).toContain('비밀이')
+      expect(anonymous.text).not.toContain(SECRET)
+      const admin = await adminAgent()
+      expect((await admin.get('/guestbook')).text).toContain(SECRET)
+    })
+
+    it('다른 사람이 보낸 검증 오류 재렌더 응답에도 비밀글 본문이 없다', async () => {
+      await write(entry({ content: SECRET, isSecret: '1' })).expect(303)
+      const res = await write(entry({ content: '', pin: '1' }), '203.0.113.99').expect(400)
+      expect(res.text).not.toContain(SECRET)
+    })
+
+    it('관리자만 삭제할 수 있고, 삭제 후 목록에서 사라지지만 DB 행은 남는다', async () => {
+      await write(entry({ authorName: '지울글' })).expect(303)
+      const { rows } = await pool.query('SELECT id FROM guestbook_entries')
+      const id = rows[0].id
+      const denied = await request(app).post(`/admin/guestbook/${id}/delete`)
+      expect(denied.status).toBe(303)
+      expect(denied.headers.location).toBe('/admin/login')
+      expect((await request(app).get('/guestbook')).text).toContain('지울글')
+
+      const admin = await adminAgent()
+      expect((await admin.get('/guestbook')).text).toContain(`/admin/guestbook/${id}/delete`)
+      expect((await request(app).get('/guestbook')).text).not.toContain('/admin/guestbook/')
+      const res = await admin.post(`/admin/guestbook/${id}/delete`).expect(303)
+      expect(res.headers.location).toBe('/guestbook')
+      expect((await request(app).get('/guestbook')).text).not.toContain('지울글')
+      const after = await pool.query('SELECT deleted_at FROM guestbook_entries WHERE id = $1', [id])
+      expect(after.rows).toHaveLength(1)
+      expect(after.rows[0].deleted_at).not.toBeNull()
+      await admin.post(`/admin/guestbook/${id}/delete`).expect(404)
+      await admin.post('/admin/guestbook/9999/delete').expect(404)
+    })
+
+    it('삭제 요청도 sameOriginOnly', async () => {
+      const admin = await adminAgent()
+      await admin.post('/admin/guestbook/1/delete').set('Origin', 'https://evil.example').expect(403)
+    })
+
+    it('삭제해도 하루 작성 한도는 풀리지 않는다', async () => {
+      for (let i = 0; i < 3; i++) await write(entry()).expect(303)
+      const { rows } = await pool.query('SELECT min(id)::int AS id FROM guestbook_entries')
+      const admin = await adminAgent()
+      await admin.post(`/admin/guestbook/${rows[0].id}/delete`).expect(303)
+      await write(entry()).expect(429)
+    })
+
+    it('동시에 4개를 보내면 정확히 3개만 성공한다', async () => {
+      const results = await Promise.all([1, 2, 3, 4].map((n) => write(entry({ content: `동시${n}` }))))
+      expect(results.map((r) => r.status).sort()).toEqual([303, 303, 303, 429])
+    })
+  })
 })

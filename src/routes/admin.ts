@@ -11,13 +11,20 @@ import type { Config } from '../config.js'
 import { HttpError, parseId } from '../errors.js'
 import { beanInputKey, CAFE_BEAN_SECTION, parseBeanRows } from '../cafe-beans.js'
 import { CAFE_BEAN_FIELDS, formValues } from '../fields.js'
+import type { GuestbookRepo } from '../guestbook.js'
 import type { LoginGuard } from '../login-guard.js'
 import { receivePhotos, type PhotoOwner, type PhotoService } from '../photos.js'
 import { DEFS, prepare, type Entity, type ResourceDef } from '../resources.js'
 import { toIndexEntry } from '../search-index.js'
 import type { Repos } from '../repository.js'
 
-export type AdminDeps = { config: Config; repos: Repos; photos: PhotoService; loginGuard: LoginGuard }
+export type AdminDeps = {
+  config: Config
+  repos: Repos
+  photos: PhotoService
+  loginGuard: LoginGuard
+  guestbook: GuestbookRepo
+}
 
 type FormOptions = {
   entity: Entity | null
@@ -59,7 +66,7 @@ function renderForm(res: Response, def: ResourceDef, options: FormOptions): void
   })
 }
 
-export function adminRouter({ config, repos, photos, loginGuard }: AdminDeps): Router {
+export function adminRouter({ config, repos, photos, loginGuard, guestbook }: AdminDeps): Router {
   const router = Router()
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -113,6 +120,12 @@ export function adminRouter({ config, repos, photos, loginGuard }: AdminDeps): R
 
   router.get('/', (_req, res) => {
     res.redirect(303, '/admin/beans')
+  })
+
+  // 방명록 글은 소프트 삭제만 한다 (deleted_at 표시, 행은 남김)
+  router.post('/guestbook/:id/delete', async (req, res) => {
+    if (!(await guestbook.remove(parseId(req.params.id)))) throw new HttpError(404, '글을 찾을 수 없습니다')
+    res.redirect(303, '/guestbook')
   })
 
   for (const def of Object.values(DEFS)) {
