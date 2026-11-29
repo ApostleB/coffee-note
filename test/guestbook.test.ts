@@ -280,7 +280,7 @@ describeDb('방명록', () => {
       await editPost(id, { pin: '0123' }).expect(429)
     })
 
-    it('틀린 PIN을 동시에 보내도 실제로 검증되는 요청은 5개까지이고 정답 PIN도 6번째부터는 통하지 않는다', async () => {
+    it('틀린 PIN을 동시에 보내도 실제로 검증되는 요청은 5개까지이고, 끝난 뒤의 정답 PIN도 차단된다', async () => {
       const inner = createPinGuard()
       let admitted = 0
       const counting: PinGuard = {
@@ -296,14 +296,21 @@ describeDb('방명록', () => {
         request(racing)
           .post(`/guestbook/${id}/edit`)
           .set('X-Forwarded-For', '203.0.113.60')
-          // 정답 PIN을 중간중간 섞는다
           .type('form')
-          .send({ pin: i % 10 === 9 ? '0123' : '9999' }),
+          // 도착 순서와 무관하게 결과가 정해지도록 동시 요청은 전부 오답으로 보낸다
+          .send({ pin: String(1000 + i) }),
       )
       const statuses = (await Promise.all(attempts)).map((r) => r.status)
-      expect(admitted).toBeLessThanOrEqual(5)
-      expect(statuses.filter((s) => s === 200 || s === 403).length).toBeLessThanOrEqual(5)
-      expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(55)
+      expect(admitted).toBe(5)
+      expect(statuses.filter((s) => s === 403)).toHaveLength(5)
+      expect(statuses.filter((s) => s === 429)).toHaveLength(55)
+      // 동시 요청이 모두 끝난 뒤에는 정답 PIN도 차단 시간 동안 통하지 않는다
+      await request(racing)
+        .post(`/guestbook/${id}/edit`)
+        .set('X-Forwarded-For', '203.0.113.60')
+        .type('form')
+        .send({ pin: '0123' })
+        .expect(429)
     })
 
     it('PIN 성공하면 실패 기록이 초기화된다', async () => {
