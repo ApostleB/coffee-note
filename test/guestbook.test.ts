@@ -3,7 +3,7 @@ import type { Pool } from 'pg'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
-import { createPinGuard } from '../src/guestbook-guard.js'
+import { createPinGuard, type PinGuard } from '../src/guestbook-guard.js'
 import { createTestPool, describeDb, resetData } from './db.js'
 import { TEST_PASSWORD, testConfig } from './helpers.js'
 
@@ -229,6 +229,32 @@ describeDb('방명록', () => {
       const id = await createEntry()
       for (let i = 0; i < 5; i++) await update(id, { pin: '9999', authorName: 'a', content: 'b' }).expect(403)
       await editPost(id, { pin: '0123' }).expect(429)
+    })
+
+    it('틀린 PIN을 동시에 보내도 실제로 검증되는 요청은 5개까지이고 정답 PIN도 6번째부터는 통하지 않는다', async () => {
+      const inner = createPinGuard()
+      let admitted = 0
+      const counting: PinGuard = {
+        begin(entryId, ip) {
+          const attempt = inner.begin(entryId, ip)
+          if (!attempt.blocked) admitted += 1
+          return attempt
+        },
+      }
+      const racing = createApp({ config: testConfig(), pool, pinGuard: counting })
+      const id = await createEntry()
+      const attempts = Array.from({ length: 60 }, (_, i) =>
+        request(racing)
+          .post(`/guestbook/${id}/edit`)
+          .set('X-Forwarded-For', '203.0.113.60')
+          // 정답 PIN을 중간중간 섞는다
+          .type('form')
+          .send({ pin: i % 10 === 9 ? '0123' : '9999' }),
+      )
+      const statuses = (await Promise.all(attempts)).map((r) => r.status)
+      expect(admitted).toBeLessThanOrEqual(5)
+      expect(statuses.filter((s) => s === 200 || s === 403).length).toBeLessThanOrEqual(5)
+      expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(55)
     })
 
     it('PIN 성공하면 실패 기록이 초기화된다', async () => {

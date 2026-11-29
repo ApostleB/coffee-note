@@ -83,22 +83,30 @@ export function guestbookRouter({ guestbook, pinGuard }: GuestbookDeps): Router 
   async function authorize(req: Request, res: Response, id: number): Promise<string | null> {
     const pinHash = await guestbook.getPinHash(id)
     if (pinHash === null) throw entryNotFound()
-    const ip = req.ip ?? ''
-    const state = pinGuard.check(id, ip)
-    if (state.blocked) {
-      const minutes = Math.ceil(state.retryAfterMs / 60_000)
-      res.set('Retry-After', String(Math.ceil(state.retryAfterMs / 1000)))
+    // 검증(비동기)이 끝나기 전에 시도를 선점해, 동시 요청으로 실패 횟수 제한을 우회하지 못하게 한다
+    const attempt = pinGuard.begin(id, req.ip ?? '')
+    if (attempt.blocked) {
+      const minutes = Math.ceil(attempt.retryAfterMs / 60_000)
+      res.set('Retry-After', String(Math.ceil(attempt.retryAfterMs / 1000)))
       renderPin(res, id, 429, `비밀번호를 너무 많이 틀렸습니다. ${minutes}분 후 다시 시도하세요.`)
       return null
     }
     const pin: unknown = req.body?.pin
-    if (!isValidPin(pin) || !(await verifyPin(pin, pinHash))) {
-      pinGuard.recordFailure(id, ip)
+    let valid: boolean
+    try {
+      valid = isValidPin(pin) && (await verifyPin(pin, pinHash))
+    } catch (err) {
+      // 검증 자체가 예외로 끝난 시도는 실패로 세지 않고 자리만 돌려준다
+      attempt.release()
+      throw err
+    }
+    if (!valid) {
+      attempt.fail()
       renderPin(res, id, 403, '비밀번호가 올바르지 않습니다.')
       return null
     }
-    pinGuard.recordSuccess(id, ip)
-    return pin
+    attempt.succeed()
+    return pin as string
   }
 
   // 비밀글이어도 PIN을 확인하기 전에는 본문을 보여주지 않는다
