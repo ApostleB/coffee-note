@@ -6,7 +6,7 @@ export type EntryValues = EntryInput
 export type EntryErrors = Partial<Record<'authorName' | 'content' | 'pin', string>>
 
 const asText = (value: unknown) => (typeof value === 'string' ? value : '')
-const normalize = (value: string) => value.replaceAll('\r\n', '\n').trim()
+const normalize = (value: string) => value.replace(/\r\n?/g, '\n').trim()
 
 function checkText(raw: unknown, label: string, max: number): string | undefined {
   if (typeof raw !== 'string') return `${label}을(를) 입력하세요`

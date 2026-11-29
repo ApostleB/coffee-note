@@ -14,6 +14,7 @@ export type GuestbookDeps = { guestbook: GuestbookRepo; pinGuard: PinGuard; pepp
 const EMPTY_VALUES: EntryValues = { authorName: '', content: '', isSecret: false }
 
 function requestMeta(req: Request): RequestMeta {
+  // 아래 미들웨어가 req.ip 없는 요청을 이미 거부했다
   const ip = req.ip ?? ''
   return { ip, clientKey: clientKey(ip), userAgent: (req.get('user-agent') ?? '').slice(0, 500) }
 }
@@ -26,7 +27,9 @@ function pageOf(value: unknown): number {
 export function guestbookRouter({ guestbook, pinGuard, pepper }: GuestbookDeps): Router {
   const router = Router()
   // 비밀글·PIN 화면이 중간 캐시에 남지 않게 한다
-  router.use('/guestbook', (_req, res, next) => {
+  router.use('/guestbook', (req, res, next) => {
+    // 주소를 알 수 없는 요청이 빈 키 하나로 묶여 다른 사용자의 한도·차단을 소모하지 않게 거부한다
+    if (!req.ip) throw new HttpError(400, '요청을 처리할 수 없습니다')
     res.set('Cache-Control', 'no-store')
     next()
   })
@@ -93,7 +96,7 @@ export function guestbookRouter({ guestbook, pinGuard, pepper }: GuestbookDeps):
     const pinHash = await guestbook.getPinHash(id)
     if (pinHash === null) throw entryNotFound()
     // 검증(비동기)이 끝나기 전에 시도를 선점해, 동시 요청으로 실패 횟수 제한을 우회하지 못하게 한다
-    const attempt = pinGuard.begin(id, req.ip ?? '')
+    const attempt = pinGuard.begin(id, req.ip!)
     if (attempt.blocked) {
       const minutes = Math.ceil(attempt.retryAfterMs / 60_000)
       res.set('Retry-After', String(Math.ceil(attempt.retryAfterMs / 1000)))

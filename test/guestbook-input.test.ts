@@ -9,6 +9,10 @@ describe('parseEntryFields', () => {
     expect(data).toEqual({ authorName: '민수', content: '안녕\n하세요', isSecret: true })
   })
 
+  it('단독 CR도 LF로 맞춘다', () => {
+    expect(parseEntryFields({ authorName: 'a', content: '1\r2\r\n3\n4' }).data.content).toBe('1\n2\n3\n4')
+  })
+
   it('체크박스는 1/on만 참', () => {
     expect(parseEntryFields({ authorName: 'a', content: 'b', isSecret: 'on' }).data.isSecret).toBe(true)
     expect(parseEntryFields({ authorName: 'a', content: 'b' }).data.isSecret).toBe(false)
